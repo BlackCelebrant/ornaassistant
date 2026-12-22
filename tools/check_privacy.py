@@ -17,6 +17,13 @@ service = ET.parse(P / "res/xml/accessibility_service_config.xml").getroot()
 assert service.get(NS+"packageNames") == "playorna.com.orna"
 assert service.get(NS+"canPerformGestures") == "false"
 src = P / "java/com/lloir/ornaassistant"
+# Context attachment precedes Hilt field injection in both entry points.
+# Guard against reintroducing the startup crash.
+base_activity = (src/"presentation/ui/BaseActivity.kt").read_text()
+application = (src/"OrnaAssistantApplication.kt").read_text()
+assert "super.attachBaseContext(LanguageManager(newBase).applyAppLanguage(newBase))" in base_activity
+assert "lateinit var languageManager" not in base_activity
+assert "super.attachBaseContext(LanguageManager(base).applyAppLanguage(base))" in application
 access = (src/"service/accessibility/OrnaAccessibilityService.kt").read_text()
 assert '"com.discord"' not in access and '"com.avalon.rpg"' not in access
 assert "node.packageName?.toString() !in SUPPORTED_PACKAGES || node.isPassword || node.isEditable" in access
