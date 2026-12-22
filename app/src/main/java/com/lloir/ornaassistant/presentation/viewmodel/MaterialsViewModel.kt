@@ -165,6 +165,10 @@ class MaterialsViewModel @Inject constructor(
     }
 
     fun refresh() {
+        if (_uiState.value.searchQuery.isNotBlank()) {
+            searchMaterials(_uiState.value.searchQuery)
+            return
+        }
         _uiState.update { 
             it.copy(
                 currentPage = 0,

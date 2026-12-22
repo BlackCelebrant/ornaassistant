@@ -1,6 +1,7 @@
 package com.lloir.ornaassistant.service.parser.impl
 
 import com.lloir.ornaassistant.utils.PrivateLog as Log
+import com.lloir.ornaassistant.utils.Diagnostics
 import com.lloir.ornaassistant.domain.model.AssessmentResult
 import com.lloir.ornaassistant.domain.model.ParsedScreen
 import com.lloir.ornaassistant.domain.model.ScreenData
@@ -122,6 +123,7 @@ class ItemScreenParser @Inject constructor(
 
             // Quick validation
             if (itemName == null || level == null || attributes.isEmpty()) {
+                Diagnostics.record(Diagnostics.Event.ITEM_INVALID)
                 // Clear current state if no valid item found
                 if (_currentItemName.value != null) {
                     _currentItemName.value = null
@@ -216,13 +218,14 @@ class ItemScreenParser @Inject constructor(
 
                 // Update state
                 _currentAssessment.value = result
+                Diagnostics.record(Diagnostics.Event.ITEM_ASSESSED)
 
                 Log.d(TAG, "Assessment completed for: $itemName, quality: ${result.quality}")
 
             } catch (e: CancellationException) {
                 Log.d(TAG, "Assessment cancelled for: $itemName")
             } catch (e: Exception) {
-                Log.e(TAG, "Assessment failed for: $itemName", e)
+                Diagnostics.record(Diagnostics.Event.ITEM_ERROR)
                 _currentAssessment.value = null
             } finally {
                 isProcessing.set(false)

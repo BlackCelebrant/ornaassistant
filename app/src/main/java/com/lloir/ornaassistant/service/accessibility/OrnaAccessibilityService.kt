@@ -5,6 +5,8 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
+import com.lloir.ornaassistant.utils.Diagnostics
 import android.provider.Settings
 import com.lloir.ornaassistant.utils.PrivateLog as Log
 import android.view.accessibility.AccessibilityEvent
@@ -56,6 +58,7 @@ class OrnaAccessibilityService : AccessibilityService() {
     val screenDataFlow = _screenDataFlow.asSharedFlow()
 
     private var lastProcessTime = 0L
+    private var pendingSnapshot: Job? = null
     private val minProcessInterval = 1000L // Minimum 1000ms between processing events
 
     private var isServiceReady = false
@@ -120,6 +123,7 @@ class OrnaAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        Diagnostics.record(Diagnostics.Event.SERVICE_CONNECTED)
         Log.d(TAG, "Accessibility service connected")
 
         // Configure service info
@@ -145,6 +149,7 @@ class OrnaAccessibilityService : AccessibilityService() {
                     Log.d(TAG, "Service confirmed connected, initializing overlay manager...")
                     overlayManager.initialize()
                     isServiceReady = true
+                    Diagnostics.record(Diagnostics.Event.SERVICE_READY)
                     Log.i(TAG, "Accessibility service initialization completed successfully")
                 } else {
                     Log.w(TAG, "Service is no longer connected during initialization")
@@ -158,6 +163,7 @@ class OrnaAccessibilityService : AccessibilityService() {
                 try {
                     overlayManager.initialize()
                     isServiceReady = true
+                    Diagnostics.record(Diagnostics.Event.SERVICE_READY)
                     Log.i(TAG, "Accessibility service initialization retry succeeded")
                 } catch (retryException: Exception) {
                     Log.e(TAG, "Retry initialization also failed", retryException)
@@ -183,34 +189,50 @@ class OrnaAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Don't process events until service is ready
-        if (!isServiceReady || event == null) {
-            return
-        }
+        if (!isServiceReady || event == null) return
+        if (event.packageName?.toString() !in SUPPORTED_PACKAGES) return
 
-        val currentTime = System.currentTimeMillis()
-        if (currentTime - lastProcessTime < minProcessInterval) {
-            return // Throttle events to prevent overwhelming the system
+        // Validate the optional event source while the framework event is valid.
+        val eventSource = event.source
+        if (eventSource != null) {
+            try {
+                if (eventSource.packageName?.toString() !in SUPPORTED_PACKAGES || eventSource.isPassword || eventSource.isEditable) return
+            } finally {
+                eventSource.recycle()
+            }
         }
-        lastProcessTime = currentTime
+        // Coalesce bursts but retain a trailing scan, even if the screen stops emitting events.
+        if (pendingSnapshot?.isActive == true) return
+        pendingSnapshot = serviceScope.launch {
+            delay(maxOf(150L, minProcessInterval - (SystemClock.elapsedRealtime() - lastProcessTime)))
+            if (!isServiceReady) return@launch
+            lastProcessTime = SystemClock.elapsedRealtime()
+            try {
+                val root = rootInActiveWindow
+                if (root == null) {
+                    Diagnostics.record(Diagnostics.Event.ROOT_UNAVAILABLE)
+                    return@launch
+                }
+                val screenData = try {
+                    if (root.packageName?.toString() !in SUPPORTED_PACKAGES || root.isPassword || root.isEditable) {
+                        Diagnostics.record(Diagnostics.Event.ROOT_REJECTED)
+                        return@launch
+                    }
+                    parseAccessibilityTree(root)
+                } finally {
+                    root.recycle()
+                }
+                Diagnostics.record(Diagnostics.Event.SNAPSHOT, screenData.size)
+                processSnapshot(screenData)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Diagnostics.record(Diagnostics.Event.SNAPSHOT_ERROR)
+            }
+        }
+    }
 
-        val packageName = event.packageName?.toString() ?: return
-
-        if (!SUPPORTED_PACKAGES.contains(packageName)) {
-            return
-        }
-
-        // Snapshot the event source before returning the framework-owned event.
-        val eventSource = event.source ?: return
-        if (eventSource.packageName?.toString() !in SUPPORTED_PACKAGES || eventSource.isPassword || eventSource.isEditable) {
-            eventSource.recycle()
-            return
-        }
-        val screenData = try {
-            parseAccessibilityTree(eventSource)
-        } finally {
-            eventSource.recycle()
-        }
+    private fun processSnapshot(screenData: List<ScreenData>) {
         // Process only the already validated snapshot in the background.
         serviceScope.launch(Dispatchers.Default) {
             try {
@@ -221,27 +243,22 @@ class OrnaAccessibilityService : AccessibilityService() {
                     return@launch
                 }
 
-                // Check if we should skip processing based on screen content
-                if (shouldSkipProcessing(screenData)) {
-                    if (isDebugEnabled()) {
-                        Log.d(TAG, "Skipping processing - detected non-dungeon screen")
-                    }
-                    return@launch
-                }
-
-                if (isDebugEnabled() && screenData.size > 0) {
-                    Log.d(TAG, "Screen data sample (${screenData.size} items):")
-                    screenData.take(5).forEach { data ->
-                        Log.d(TAG, "  - '${data.text}'")
-                    }
-                }
-
                 val screenType = determineScreenType(screenData)
+                Diagnostics.screen(screenType)
                 val parsedScreen = ParsedScreen(
                     screenType = screenType,
                     data = screenData,
                     timestamp = LocalDateTime.now()
                 )
+                // Inventory and item parsers must run before the dungeon-specific filter.
+                if (shouldSkipProcessing(screenData) || screenType == ScreenType.ITEM_DETAIL) {
+                    if (screenType != ScreenType.ITEM_DETAIL) screenParserManager.clearItemAssessment()
+                    screenParserManager.processScreen(parsedScreen)
+                    withContext(Dispatchers.Main) {
+                        if (isServiceReady) overlayManager.handleScreenUpdate(parsedScreen)
+                    }
+                    return@launch
+                }
 
                 // Clear assessment data if we're not on an item detail screen
                 // but only after a delay to prevent premature dismissal
@@ -444,7 +461,7 @@ class OrnaAccessibilityService : AccessibilityService() {
             } catch (e: CancellationException) {
                 Log.d(TAG, "Processing cancelled")
             } catch (e: Exception) {
-                Log.e(TAG, "Error processing accessibility event", e)
+                Diagnostics.record(Diagnostics.Event.PROCESS_ERROR)
             }
         }
     }
@@ -547,7 +564,7 @@ class OrnaAccessibilityService : AccessibilityService() {
         // Reduce max depth from 50 to 30 and add early termination if we have enough data
         if (visitedNodes.contains(node)) return
         visitedNodes.add(node)
-        if (node.packageName?.toString() !in SUPPORTED_PACKAGES || node.isPassword || node.isEditable || depth > 30 || screenData.size >= 200) {
+        if (node.packageName?.toString() !in SUPPORTED_PACKAGES || node.isPassword || node.isEditable || depth > 30 || screenData.size >= 200 || visitedNodes.size > 1200) {
             return // Prevent infinite recursion, circular references, and excessive data collection
         }
 
@@ -574,9 +591,7 @@ class OrnaAccessibilityService : AccessibilityService() {
                 }
 
                 // Don't filter out small numbers that could be rewards
-                val isSmallNumber = text.matches(Regex("^\\d{1,6}$"))
-                val numberValue = text.toIntOrNull()
-                val isPotentialReward = isSmallNumber && numberValue != null && numberValue in 1..999999
+                val isPotentialReward = text.matches(Regex("^\\d{1,10}$")) && text.toIntOrNull() != null
 
                 if (isNoise && !isPotentialReward) {
                     if (isDebugModeEnabled) {
@@ -602,6 +617,7 @@ class OrnaAccessibilityService : AccessibilityService() {
             // Process child nodes
             val childCount = node.childCount
             for (i in 0 until childCount) {
+                if (screenData.size >= 200 || visitedNodes.size >= 1200) break
                 try {
                     val child = node.getChild(i)
                     if (child != null) {
@@ -1167,7 +1183,7 @@ class OrnaAccessibilityService : AccessibilityService() {
         }
 
         return when {
-            texts.any { it.contains("inventory") } -> ScreenType.INVENTORY
+            texts.any { it.trim() == "materials" || it.contains("inventory") } -> ScreenType.INVENTORY
             texts.any { it.contains("notifications") } -> ScreenType.NOTIFICATIONS
             texts.any { it.contains("special dungeon") || it.contains("world dungeon") } -> ScreenType.DUNGEON_ENTRY
             texts.any { it.contains("battle a series of opponents") } -> ScreenType.DUNGEON_ENTRY

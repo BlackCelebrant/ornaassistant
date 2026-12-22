@@ -1,6 +1,7 @@
 package com.lloir.ornaassistant.service.parser.impl
 
 import com.lloir.ornaassistant.utils.PrivateLog as Log
+import com.lloir.ornaassistant.utils.Diagnostics
 import com.lloir.ornaassistant.domain.model.Material
 import com.lloir.ornaassistant.domain.model.ParsedScreen
 import com.lloir.ornaassistant.domain.model.ScreenData
@@ -10,13 +11,11 @@ import com.lloir.ornaassistant.domain.repository.SettingsRepository
 import com.lloir.ornaassistant.domain.usecase.CheckMaterialTargetsUseCase
 import com.lloir.ornaassistant.domain.usecase.GetOrCreateMaterialUseCase
 import com.lloir.ornaassistant.service.parser.BaseScreenParser
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,7 +34,7 @@ class MaterialsScreenParser @Inject constructor(
     private val notificationRepository: NotificationRepository
 ) : BaseScreenParser() {
 
-    private val parserScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val saveMutex = Mutex()
     private val TAG = "MaterialsScreenParser" // Keep local TAG for logging
 
     // State for tracking current materials
@@ -82,6 +81,11 @@ class MaterialsScreenParser @Inject constructor(
             return
         }
 
+        if (!settingsRepository.getSettings().enableMaterialTracking) {
+            Diagnostics.record(Diagnostics.Event.MATERIALS_DISABLED)
+            return
+        }
+
         // We're in the materials section
         isInMaterialsInventory.set(true)
         debugLog("In materials inventory")
@@ -89,23 +93,18 @@ class MaterialsScreenParser @Inject constructor(
         // Extract materials from the screen
         val materials = extractMaterials(parsedScreen.data)
 
-        // Process each material
-        parserScope.launch {
-            val processedMaterials = materials.map { (name, quantity) ->
-                getOrCreateMaterialUseCase(name, quantity)
+        Diagnostics.record(Diagnostics.Event.MATERIALS_PARSED, materials.size)
+        try {
+            val processedMaterials = saveMutex.withLock {
+                materials.map { (name, quantity) -> getOrCreateMaterialUseCase(name, quantity) }
             }
-
-            // Update current materials
             _currentMaterials.value = processedMaterials
-
-            debugLog("Processed ${processedMaterials.size} materials")
-
-            // Check if material tracking is enabled
-            val settings = settingsRepository.getSettings()
-            if (settings.enableMaterialTracking) {
-                // Check if any tracked materials have reached their targets
-                checkReachedTargets()
-            }
+            Diagnostics.record(Diagnostics.Event.MATERIALS_SAVED, processedMaterials.size)
+            checkReachedTargets()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Diagnostics.record(Diagnostics.Event.MATERIALS_ERROR)
         }
     }
 
@@ -121,74 +120,7 @@ class MaterialsScreenParser @Inject constructor(
      * @return A map of material names to quantities
      */
     private suspend fun extractMaterials(screenData: List<ScreenData>): Map<String, Int> {
-        val materials = mutableMapOf<String, Int>()
-
-        // Find material entries
-        // Material entries typically have the format: "Material Name: 123"
-        for (i in screenData.indices) {
-            val data = screenData[i]
-            val text = data.text.trim()
-
-            // Check if this is a material name
-            val materialName = findMaterialName(text)
-            if (materialName != null) {
-                // Look for quantity in the same text or next item
-                val quantity = extractQuantity(text) ?: run {
-                    // Try to find quantity in the next item
-                    if (i + 1 < screenData.size) {
-                        extractQuantity(screenData[i + 1].text)
-                    } else {
-                        null
-                    }
-                } ?: 0
-
-                materials[materialName] = quantity
-                debugLog("Found material: $materialName, quantity: $quantity")
-            }
-        }
-
-        return materials
-    }
-
-    /**
-     * Find a valid material name in the given text.
-     *
-     * @param text The text to search for a material name
-     * @return The material name if found, null otherwise
-     */
-    private fun findMaterialName(text: String): String? {
-        // Clean and normalize the text using helper method from BaseScreenParser
-        val cleanedText = cleanText(text).lowercase()
-
-        // First, check if the text contains a valid material name
-        for (materialName in validMaterialNames) {
-            if (cleanedText.contains(materialName)) {
-                return materialName
-            }
-        }
-
-        // If we couldn't find a direct match, try to extract the material name
-        // Material entries might have format like "Wood: 123" or just "Wood"
-        val colonIndex = cleanedText.indexOf(':')
-        if (colonIndex > 0) {
-            val potentialName = cleanedText.substring(0, colonIndex).trim()
-            if (validMaterialNames.contains(potentialName)) {
-                return potentialName
-            }
-        }
-
-        return null
-    }
-
-    /**
-     * Extract quantity from text.
-     *
-     * @param text The text to extract quantity from
-     * @return The quantity if found, null otherwise
-     */
-    private fun extractQuantity(text: String): Int? {
-        // Use helper method from BaseScreenParser
-        return extractNumber(text)
+        return MaterialRows.extract(screenData.map { it.text }, validMaterialNames)
     }
 
     /**

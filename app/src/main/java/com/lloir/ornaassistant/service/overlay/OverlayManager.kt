@@ -1,5 +1,7 @@
 package com.lloir.ornaassistant.service.overlay
 
+import com.lloir.ornaassistant.utils.Diagnostics
+
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Color
@@ -242,7 +244,7 @@ class OverlayManager @Inject constructor(
 
         // Only show when Orna is active
         if (!isOrnaActive()) {
-            logUtils.d(TAG, "Orna is not active, not showing assessment overlay")
+            Diagnostics.record(Diagnostics.Event.OVERLAY_INACTIVE)
             return
         }
 
@@ -288,9 +290,10 @@ class OverlayManager @Inject constructor(
             overlay.create()
             overlay.updateContent(AssessmentOverlayData(itemName, assessment))
             overlay.updateTransparency(currentTransparency)
+            Diagnostics.record(Diagnostics.Event.ASSESSMENT_OVERLAY_CREATED)
             return overlay
         } catch (e: Exception) {
-            logUtils.e(TAG, "Failed to create draggable assessment overlay", e)
+            Diagnostics.record(Diagnostics.Event.OVERLAY_ERROR)
             return null
         }
     }
@@ -343,9 +346,10 @@ class OverlayManager @Inject constructor(
             overlay.create()
             overlay.updateContent(DungeonOverlayData(dungeonVisit, dungeonVisit.floor))
             overlay.updateTransparency(currentTransparency)
+            Diagnostics.record(Diagnostics.Event.DUNGEON_OVERLAY_CREATED)
             return overlay
         } catch (e: Exception) {
-            logUtils.e(TAG, "Failed to create draggable dungeon overlay", e)
+            Diagnostics.record(Diagnostics.Event.OVERLAY_ERROR)
             return null
         }
     }

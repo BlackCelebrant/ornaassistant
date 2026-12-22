@@ -30,3 +30,15 @@ To populate assets from an already downloaded database checkout, pass
 Use the hosted Privacy build workflow to run the same checks and produce a debug
 APK with a permissions report and SHA-256 digest. Independently validate the
 merged manifest and runtime behavior before granting accessibility access.
+
+## Diagnostic build
+Debug builds emit fixed event labels, screen-type enums, and aggregate row counts
+under the logcat tag `OrnaDiag`; no names, screen text, item attributes, material
+quantities, or exception messages are emitted by this diagnostic logger.
+```sh
+adb logcat -c
+adb logcat -v time -s OrnaDiag:I AndroidRuntime:E
+```
+Enable Material Tracking, open the English-language game's Materials tab, scroll
+slowly, then refresh the Assistant Materials page. The parser reads visible
+accessibility rows only. Other languages and layouts require additional testing.
