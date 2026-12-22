@@ -119,17 +119,6 @@ class ItemAssessmentRepositoryImpl @Inject constructor(
             return foundItem
         }
 
-        // Try partial match
-        foundItem = results.firstOrNull {
-            it.name.contains(itemName, ignoreCase = true) ||
-                    itemName.contains(it.name, ignoreCase = true)
-        }
-
-        if (foundItem != null) {
-            logUtils.d(TAG, "Partial name match: ${foundItem.name}")
-            return foundItem
-        }
-
         // Try removing rarity prefixes and search again
         val cleanName = itemName.replace(Regex("^(Ornate|Legendary|Famed|Superior|Common|Poor|Broken)\\s+", RegexOption.IGNORE_CASE), "")
         if (cleanName != itemName) {
@@ -143,7 +132,7 @@ class ItemAssessmentRepositoryImpl @Inject constructor(
             }
         }
 
-        logUtils.w(TAG, "No match found for '$itemName' (tried: exact, partial, clean name)")
+        logUtils.w(TAG, "No match found for '$itemName' (tried: exact and clean name)")
         return null
     }
 

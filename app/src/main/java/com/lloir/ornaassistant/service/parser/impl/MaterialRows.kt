@@ -18,7 +18,10 @@ internal object MaterialRows {
                 }
                 if (row.startsWith("$name:") || row.startsWith("$name ")) {
                     val suffix = row.removePrefix(name).trimStart(':', ' ')
-                    parseQuantity(suffix)?.let { result[name] = it }
+                    val value = if (suffix.startsWith("(") && suffix.endsWith(")")) {
+                        parseQuantity(suffix.substring(1, suffix.length - 1))
+                    } else parseQuantity(suffix)
+                    value?.let { result[name] = it }
                     break
                 }
             }

@@ -117,24 +117,27 @@ class ItemScreenParser @Inject constructor(
 
     override suspend fun parseScreen(parsedScreen: ParsedScreen) {
         try {
-            val itemName = extractItemName(parsedScreen.data)
-            val level = extractLevel(parsedScreen.data)
-            val attributes = extractAttributes(parsedScreen.data)
-
-            // Quick validation
-            if (itemName == null || level == null || attributes.isEmpty()) {
+            val detail = ItemDetailRows.extract(parsedScreen.data.map { it.text })
+            val itemName = detail?.let { processItemName(it.name) }
+            if (detail == null || itemName == null) {
                 Diagnostics.record(Diagnostics.Event.ITEM_INVALID)
-                // Clear current state if no valid item found
-                if (_currentItemName.value != null) {
-                    _currentItemName.value = null
-                    _originalItemName.value = null
-                    _currentAssessment.value = null
-                }
+                clearCurrentAssessment()
                 return
             }
-
-            // Store the original item name from the screen data
-            val originalItemName = parsedScreen.data.find { it.text.contains(itemName) }?.text ?: itemName
+            val level = detail.level
+            val attributes = detail.attributes
+            val originalItemName = detail.name
+            _currentItemLevel.value = level
+            adornmentValues.clear()
+            _adornmentWarning.value = null
+            if (detail.hasAdornments) {
+                // Without the complete adornment stats, quality cannot be derived reliably.
+                clearCurrentAssessment()
+                _currentItemName.value = itemName
+                _currentAssessment.value = AssessmentResult(0.0, emptyMap(), emptyList())
+                Diagnostics.record(Diagnostics.Event.ITEM_UNAVAILABLE)
+                return
+            }
 
             // Check if this is a new item or we should skip processing
             if (!shouldProcessItem(itemName)) {
@@ -146,7 +149,7 @@ class ItemScreenParser @Inject constructor(
             _originalItemName.value = originalItemName
 
             // Check cache first
-            val cacheKey = createCacheKey(itemName, level, attributes)
+            val cacheKey = createCacheKey(originalItemName, level, attributes)
             val cachedResult = assessmentCache[cacheKey]
             if (cachedResult != null && !cachedResult.isExpired()) {
                 Log.d(TAG, "Using cached assessment for: $itemName")
@@ -218,7 +221,7 @@ class ItemScreenParser @Inject constructor(
 
                 // Update state
                 _currentAssessment.value = result
-                Diagnostics.record(Diagnostics.Event.ITEM_ASSESSED)
+                Diagnostics.record(if (result.stats.isEmpty() || result.quality <= 0.0) Diagnostics.Event.ITEM_UNAVAILABLE else Diagnostics.Event.ITEM_ASSESSED)
 
                 Log.d(TAG, "Assessment completed for: $itemName, quality: ${result.quality}")
 
@@ -261,90 +264,6 @@ class ItemScreenParser @Inject constructor(
         isProcessing.set(false)
     }
 
-    private fun extractItemName(screenData: List<ScreenData>): String? {
-        // First, let's get all potential item names by filtering out obvious UI elements
-        val potentialNames = screenData
-            .filter { it.text.isNotBlank() && it.text.length >= 3 }
-            .filterNot { data ->
-                // Filter out known invalid names (case insensitive)
-                INVALID_ITEM_NAMES.any { invalid ->
-                    data.text.lowercase().contains(invalid.lowercase())
-                }
-            }
-            .filterNot { data ->
-                // Filter out UI sections
-                UI_SECTIONS.any { section ->
-                    data.text.lowercase().contains(section)
-                }
-            }
-            .filterNot { data ->
-                // Filter out UI patterns
-                UI_ELEMENT_PATTERNS.any { pattern ->
-                    pattern.matches(data.text)
-                }
-            }
-            .filter { data ->
-                // Item names should start with uppercase letter
-                data.text.first().isUpperCase()
-            }
-            .filter { data ->
-                // Item names should contain mostly letters
-                val letterCount = data.text.count { it.isLetter() }
-                val totalLength = data.text.length
-                letterCount.toFloat() / totalLength >= 0.5f
-            }
-
-        // Strategy 1: Look for items that appear near "Level" indicators
-        val levelIndex = screenData.indexOfFirst { it.text.startsWith("Level ") }
-        if (levelIndex > 0) {
-            // Look backwards from level for the item name
-            for (i in (levelIndex - 1) downTo 0) {
-                val candidate = screenData[i].text
-                if (potentialNames.any { it.text == candidate }) {
-                    return processItemName(candidate)
-                }
-            }
-        }
-
-        // Strategy 2: Look for items with quality prefixes
-        val itemWithQuality = potentialNames.find { data ->
-            Constants.ITEM_QUALITY_PREFIXES.any { prefix ->
-                data.text.startsWith(prefix, ignoreCase = true)
-            }
-        }
-        if (itemWithQuality != null) {
-            return processItemName(itemWithQuality.text)
-        }
-
-        // Strategy 3: Look for items with enchantment prefixes
-        val itemWithEnchantment = potentialNames.find { data ->
-            Constants.ENCHANTMENT_PREFIXES.any { prefix ->
-                data.text.lowercase().startsWith(prefix.lowercase())
-            }
-        }
-        if (itemWithEnchantment != null) {
-            return processItemName(itemWithEnchantment.text)
-        }
-
-        // Strategy 4: Take the longest reasonable candidate
-        val longestCandidate = potentialNames
-            .filter { it.text.length in 3..50 } // Reasonable length range
-            .maxByOrNull { it.text.length }
-
-        if (longestCandidate != null) {
-            return processItemName(longestCandidate.text)
-        }
-
-        // Strategy 5: Fall back to first valid candidate
-        val firstCandidate = potentialNames.firstOrNull()
-        if (firstCandidate != null) {
-            Log.d(TAG, "Using first candidate: ${firstCandidate.text}")
-            return processItemName(firstCandidate.text)
-        }
-
-        return null
-    }
-
     private fun processItemName(rawName: String): String? {
         var processedName = rawName.trim()
 
@@ -371,7 +290,7 @@ class ItemScreenParser @Inject constructor(
 
         // Check against banned names one more time
         if (INVALID_ITEM_NAMES.any { banned ->
-                processedName.lowercase().contains(banned.lowercase())
+                processedName.equals(banned, ignoreCase = true)
             }) {
             Log.w(TAG, "Processed name contains banned term: '$processedName'")
             return null
@@ -379,18 +298,6 @@ class ItemScreenParser @Inject constructor(
 
         Log.d(TAG, "Extracted item name: '$processedName' from original: '$rawName'")
         return processedName
-    }
-
-    private fun extractLevel(screenData: List<ScreenData>): Int? {
-        val level = screenData.find { it.text.startsWith("Level ") }
-            ?.text
-            ?.replace("Level ", "")
-            ?.toIntOrNull()
-
-        // Store the level for later use
-        _currentItemLevel.value = level
-
-        return level
     }
 
     private suspend fun extractAdornmentValues(attributes: Map<String, Int>): Map<String, Int> {
@@ -443,93 +350,4 @@ class ItemScreenParser @Inject constructor(
         return result
     }
 
-    private fun extractAttributes(screenData: List<ScreenData>): Map<String, Int> {
-        val attributes = mutableMapOf<String, Int>()
-        adornmentValues.clear() // Clear previous adornment values
-        val acceptedAttributes = listOf("Att", "Mag", "Def", "Res", "Dex", "Crit", "Mana", "Ward", "HP")
-        var isAdornmentSection = false
-        var hasAdornments = false
-        var adornmentSlotsUsed = 0
-        var adornmentSlotsTotal = 0
-
-        // First pass: check for adornment slots
-        screenData.forEach { item ->
-            // Look for SLOTS pattern like "SLOTS 7/7" or "SLOTS 0/10"
-            val slotsMatch = Regex("SLOTS\\s*(\\d+)/(\\d+)").find(item.text)
-            if (slotsMatch != null && slotsMatch.groups.size == 3) {
-                val used = slotsMatch.groups[1]?.value?.toIntOrNull() ?: 0
-                val total = slotsMatch.groups[2]?.value?.toIntOrNull() ?: 0
-
-                adornmentSlotsUsed = used
-                adornmentSlotsTotal = total
-
-                if (used > 0) {
-                    hasAdornments = true
-                    Log.d(TAG, "Detected adornments: $used/$total slots used")
-                }
-            }
-        }
-
-        // Second pass: extract attributes
-        screenData.forEach { item ->
-            if (item.text.contains("ADORNMENTS")) {
-                isAdornmentSection = true
-                return@forEach
-            }
-
-            val cleanText = item.text
-                .replace("−", "-")
-                .replace(" ", "")
-                .replace(",", "")
-                .replace(".", "")
-
-            val match = Regex("([A-Za-z\\s]+):\\s*(-?[0-9]+)").find(cleanText)
-            if (match != null && match.groups.size == 3) {
-                val attName = match.groups[1]?.value?.trim()
-                val attVal = match.groups[2]?.value?.toIntOrNull()
-
-                if (attName != null && attVal != null && acceptedAttributes.contains(attName)) {
-                    if (isAdornmentSection) {
-                        // Store adornment values separately instead of subtracting
-                        adornmentValues[attName] = (adornmentValues[attName] ?: 0) + attVal
-                    } else {
-                        attributes[attName] = attVal
-                    }
-                }
-            }
-        }
-
-        // If we have adornments but haven't seen all of them, show a warning
-        if (hasAdornments && adornmentValues.isEmpty()) {
-            Log.w(TAG, "⚠️ Adornments detected ($adornmentSlotsUsed/$adornmentSlotsTotal) but none visible in current view")
-            // Set adornment warning to show in overlay
-            _adornmentWarning.value = AdornmentWarning(
-                slotsUsed = adornmentSlotsUsed,
-                slotsTotal = adornmentSlotsTotal,
-                visibleAdornments = 0
-            )
-        }
-
-        // If we have adornments but haven't seen all of them based on slot count
-        if (hasAdornments && adornmentValues.size < adornmentSlotsUsed) {
-            Log.w(TAG, "⚠️ Not all adornments visible: found ${adornmentValues.size} of $adornmentSlotsUsed")
-            // Set adornment warning to show in overlay
-            _adornmentWarning.value = AdornmentWarning(
-                slotsUsed = adornmentSlotsUsed,
-                slotsTotal = adornmentSlotsTotal,
-                visibleAdornments = adornmentValues.size
-            )
-        } else if (hasAdornments) {
-            // All adornments are visible, clear the warning
-            _adornmentWarning.value = null
-        }
-
-        // Log the adornment values for debugging
-        if (adornmentValues.isNotEmpty()) {
-            Log.d(TAG, "Adornment values: $adornmentValues")
-        }
-
-        // Return the base attributes without modifying them
-        return attributes
-    }
 }

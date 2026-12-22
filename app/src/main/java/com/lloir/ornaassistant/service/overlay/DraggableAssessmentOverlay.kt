@@ -109,7 +109,11 @@ class DraggableAssessmentOverlay(
 
             titleView?.text = itemName
 
-            if (assessment != null) {
+            if (assessment != null && (assessment.stats.isEmpty() || assessment.quality <= 0.0)) {
+                qualityView?.text = "Quality unavailable"
+                statsView?.text = ""
+                materialsView?.text = ""
+            } else if (assessment != null) {
                 // Quality
                 qualityView?.apply {
                     text = "Quality: ${String.format("%.2f", assessment.quality * 100)}%"

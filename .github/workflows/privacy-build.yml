@@ -5,8 +5,15 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: privacy-build
+  cancel-in-progress: true
 jobs:
   build:
+    outputs:
+      stable: ${{ steps.sign.outputs.stable }}
+      version: ${{ steps.verify.outputs.version }}
+      artifact: ${{ steps.sign.outputs.artifact }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -33,19 +40,74 @@ jobs:
           python3 tools/check_privacy.py
       - name: Build and run tests
         run: bash gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon
-      - name: Verify APK permissions and signature
+      - name: Sign with permanent key when configured
+        id: sign
+        env:
+          ORNA_SIGNING_KEYSTORE: ${{ secrets.ORNA_SIGNING_KEYSTORE }}
+          ORNA_SIGNING_PASSWORD: ${{ secrets.ORNA_SIGNING_PASSWORD }}
         run: |
+          set -euo pipefail
+          mkdir -p dist
           apk=app/build/outputs/apk/debug/app-debug.apk
+          if [ -z "$ORNA_SIGNING_KEYSTORE" ] && [ -z "$ORNA_SIGNING_PASSWORD" ]; then
+            echo "::notice::Signing secrets absent; test artifact only, no release."
+            cp "$apk" dist/OrnaAssistant.apk
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+            echo "artifact=orna-assistant-test-only" >> "$GITHUB_OUTPUT"
+          else
+            test -n "$ORNA_SIGNING_KEYSTORE"
+            test -n "$ORNA_SIGNING_PASSWORD"
+            umask 077
+            key="$(mktemp "$RUNNER_TEMP/orna-key.XXXXXX")"
+            trap 'rm -f "$key"' EXIT
+            printf '%s' "$ORNA_SIGNING_KEYSTORE" | base64 -d > "$key"
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
+              --ks "$key" --ks-type PKCS12 --ks-key-alias ornaassistant \
+              --ks-pass env:ORNA_SIGNING_PASSWORD --key-pass env:ORNA_SIGNING_PASSWORD \
+              --out dist/OrnaAssistant.apk "$apk"
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+            echo "artifact=orna-assistant-signed" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Verify APK permissions and signature
+        id: verify
+        run: |
+          set -euo pipefail
+          cd dist
+          apk=OrnaAssistant.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$apk" | tee permissions.txt
           if grep -E "android.permission.(INTERNET|ACCESS_NETWORK_STATE|SYSTEM_ALERT_WINDOW|READ_LOGS)" permissions.txt; then
             echo "Unexpected sensitive permission"; exit 1
           fi
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee signer.txt
+          version=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p")
+          [[ "$version" =~ ^[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           sha256sum "$apk" > apk-sha256.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: orna-assistant-private-debug
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            permissions.txt
-            apk-sha256.txt
+          name: ${{ steps.sign.outputs.artifact }}
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: needs.build.outputs.stable == 'true' && github.repository == 'BlackCelebrant/ornaassistant' && github.ref == 'refs/heads/privacy-hardening'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+      - name: Publish verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c apk-sha256.txt
+          [[ "$VERSION" =~ ^[0-9]+$ ]]
+          gh release create "private-v$VERSION" OrnaAssistant.apk apk-sha256.txt permissions.txt signer.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Orna Assistant Private $VERSION" --notes "Privacy-hardened diagnostic build for Orna. Signed with the repository's permanent key."

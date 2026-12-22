@@ -42,3 +42,16 @@ adb logcat -v time -s OrnaDiag:I AndroidRuntime:E
 Enable Material Tracking, open the English-language game's Materials tab, scroll
 slowly, then refresh the Assistant Materials page. The parser reads visible
 accessibility rows only. Other languages and layouts require additional testing.
+
+## In-place updates
+
+On your own computer, create a private PKCS12 keystore using Java keytool,
+with alias `ornaassistant`. Keep a secure backup of the file and password.
+Set the repository's GitHub Actions secrets `ORNA_SIGNING_KEYSTORE` (base64 of
+the file, on one line) and `ORNA_SIGNING_PASSWORD` (keystore password).
+Do not commit signing credentials. The workflow signs the verified diagnostic
+APK with the same key each time, preserves the app ID and uses the Git-based
+increasing version code. Only permanently signed artifacts are published as
+GitHub Releases. Without both secrets, CI produces a test-only artifact (or
+fails if only one secret is present). The APK remains a debuggable
+diagnostic build, not a production release.

@@ -20,6 +20,7 @@ import com.lloir.ornaassistant.domain.model.ScreenData
 import com.lloir.ornaassistant.domain.model.ScreenType
 import com.lloir.ornaassistant.service.overlay.OverlayManager
 import com.lloir.ornaassistant.service.parser.impl.DungeonScreenParser
+import com.lloir.ornaassistant.service.parser.impl.ItemDetailRows
 import com.lloir.ornaassistant.service.parser.ScreenParserManager
 import com.lloir.ornaassistant.service.parser.DungeonStateTracker
 import com.lloir.ornaassistant.domain.repository.DungeonRepository
@@ -552,6 +553,7 @@ class OrnaAccessibilityService : AccessibilityService() {
             }
         }
 
+        if (screenData.size >= 600 || visitedNodes.size >= 2400) Diagnostics.record(Diagnostics.Event.SNAPSHOT_LIMIT)
         return screenData
     }
 
@@ -564,7 +566,7 @@ class OrnaAccessibilityService : AccessibilityService() {
         // Reduce max depth from 50 to 30 and add early termination if we have enough data
         if (visitedNodes.contains(node)) return
         visitedNodes.add(node)
-        if (node.packageName?.toString() !in SUPPORTED_PACKAGES || node.isPassword || node.isEditable || depth > 30 || screenData.size >= 200 || visitedNodes.size > 1200) {
+        if (node.packageName?.toString() !in SUPPORTED_PACKAGES || node.isPassword || node.isEditable || depth > 30 || screenData.size >= 600 || visitedNodes.size > 2400) {
             return // Prevent infinite recursion, circular references, and excessive data collection
         }
 
@@ -584,6 +586,7 @@ class OrnaAccessibilityService : AccessibilityService() {
             for (text in textsToProcess) {
                 val bounds = Rect()
                 node.getBoundsInScreen(bounds)
+                if (bounds.isEmpty) continue
 
                 // Filter out noise
                 val isNoise = NOISE_PATTERNS.any { pattern ->
@@ -617,7 +620,7 @@ class OrnaAccessibilityService : AccessibilityService() {
             // Process child nodes
             val childCount = node.childCount
             for (i in 0 until childCount) {
-                if (screenData.size >= 200 || visitedNodes.size >= 1200) break
+                if (screenData.size >= 600 || visitedNodes.size >= 2400) break
                 try {
                     val child = node.getChild(i)
                     if (child != null) {
@@ -1143,42 +1146,9 @@ class OrnaAccessibilityService : AccessibilityService() {
     private fun determineScreenType(screenData: List<ScreenData>): ScreenType {
         val texts = screenData.map { it.text.lowercase() }
 
-        // Check for item detail screen with multiple indicators
-        val itemDetailIndicators = listOf(
-            "acquired",           // Original indicator
-            "level",              // Item level
-            "att:",               // Attack stat
-            "mag:",               // Magic stat
-            "def:",               // Defense stat
-            "res:",               // Resistance stat
-            "hp:",                // HP stat
-            "mana:",              // Mana stat
-            "dex:",               // Dexterity stat
-            "crit:",              // Critical stat
-            "ward:",              // Ward stat
-            "slots",              // Adornment slots
-            "adornments",         // Adornment section
-            "masterforged",       // Upgrade level
-            "demonforged",        // Upgrade level
-            "godforged",          // Upgrade level
-            "ornate",             // Quality
-            "legendary",          // Quality
-            "famed"               // Quality
-        )
-
-        // If we find at least 2 item detail indicators, consider it an item detail screen
-        val matchedIndicators = itemDetailIndicators.filter { indicator ->
-            texts.any { it.contains(indicator) }
-        }
-        val itemDetailScore = matchedIndicators.size
-
-        // Log the indicators found for debugging
-        if (itemDetailScore > 0) {
-            Log.d(TAG, "Item detail indicators found ($itemDetailScore): ${matchedIndicators.joinToString(", ")}")
-        }
-
-        if (itemDetailScore >= 2) {
-            Log.d(TAG, "Screen identified as ITEM_DETAIL with score: $itemDetailScore")
+        // Inventory menus and equipment grids also contain item names and stats.
+        // Only classify the dedicated detail panel when its structural markers are present.
+        if (ItemDetailRows.hasDetailMarkers(screenData.map { it.text })) {
             return ScreenType.ITEM_DETAIL
         }
 

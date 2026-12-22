@@ -25,6 +25,9 @@ class AssessItemUseCase @Inject constructor(
             adornmentValues = adornmentValues
         )
 
+        // Do not persist a failed/unknown calculation as a genuine 0% quality item.
+        if (result.stats.isEmpty() || result.quality <= 0.0) return result
+
         // Save assessment to database
         val assessment = ItemAssessment(
             itemName = itemName,
