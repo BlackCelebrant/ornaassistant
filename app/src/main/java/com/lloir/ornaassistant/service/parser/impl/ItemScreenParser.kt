@@ -1,6 +1,6 @@
 package com.lloir.ornaassistant.service.parser.impl
 
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import com.lloir.ornaassistant.domain.model.AssessmentResult
 import com.lloir.ornaassistant.domain.model.ParsedScreen
 import com.lloir.ornaassistant.domain.model.ScreenData

@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.lloir.ornaassistant.domain.model.AppSettings
 import com.lloir.ornaassistant.domain.model.ThemeMode
 import com.lloir.ornaassistant.domain.repository.SettingsRepository
-import com.lloir.ornaassistant.domain.usecase.DebugUseCases
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,7 +18,7 @@ import android.graphics.Color
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
-    private val debugUseCases: DebugUseCases
+    private val databaseDownloadManager: com.lloir.ornaassistant.utils.DatabaseDownloadManager
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.getSettingsFlow()
@@ -29,11 +28,9 @@ class SettingsViewModel @Inject constructor(
             initialValue = AppSettings()
         )
 
-    private val _debugLogResult = MutableStateFlow<DebugUseCases.Result?>(null)
-    val debugLogResult: StateFlow<DebugUseCases.Result?> = _debugLogResult.asStateFlow()
-
-    private val _isSubmittingLogs = MutableStateFlow(false)
-    val isSubmittingLogs: StateFlow<Boolean> = _isSubmittingLogs.asStateFlow()
+    fun selectDatabaseLanguage(context: android.content.Context) {
+        databaseDownloadManager.promptForDatabaseDownload(context)
+    }
 
     fun updateSessionOverlay(enabled: Boolean) {
         viewModelScope.launch {
@@ -78,28 +75,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.updateDebugMode(enabled)
         }
-    }
-
-    fun submitDebugLogs(userDescription: String, userEmail: String? = null) {
-        viewModelScope.launch {
-            _isSubmittingLogs.value = true
-            try {
-                val result = debugUseCases(userDescription, userEmail)
-                _debugLogResult.value = result
-            } catch (e: Exception) {
-                _debugLogResult.value = DebugUseCases.Result.Error(e.message ?: "Unknown error")
-            } finally {
-                _isSubmittingLogs.value = false
-            }
-        }
-    }
-
-    fun clearDebugLogResult() {
-        _debugLogResult.value = null
-    }
-
-    fun resetSubmissionState() {
-        _isSubmittingLogs.value = false
     }
 
     fun updateThemeMode(themeMode: ThemeMode) {

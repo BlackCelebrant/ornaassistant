@@ -1,7 +1,7 @@
 package com.lloir.ornaassistant.data.repository
 
 import android.content.Context
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import com.lloir.ornaassistant.domain.assessment.ItemBaseStats
 import com.lloir.ornaassistant.domain.language.LanguageManager
 import com.lloir.ornaassistant.domain.repository.ItemParser
@@ -88,7 +88,7 @@ class JsonItemParserImpl @Inject constructor(
 
             try {
                 Log.d(TAG, "Parsing $ITEMS_FILE...")
-                val items = parseJsonFile(context, ITEMS_FILE)
+                val items = parseJsonFile(context, "databases/en/$ITEMS_FILE")
                 allItems.putAll(items)
                 Log.i(TAG, "Loaded ${items.size} items from $ITEMS_FILE")
             } catch (e: Exception) {
@@ -147,7 +147,7 @@ class JsonItemParserImpl @Inject constructor(
      *   ]
      * }
      */
-    private fun parseJsonItem(json: JSONObject): ItemBaseStats? {
+    private fun parseJsonItem(json: JSONObject, language: String = "en"): ItemBaseStats? {
         try {
             // Get item name directly from name field
             val name = json.optString("name", "").trim()
@@ -188,7 +188,7 @@ class JsonItemParserImpl @Inject constructor(
             baseStats.entries.removeIf { it.value == 0 }
 
             // Determine if boss item
-            val isBossItem = json.optBoolean("boss", detectBossItem(name))
+            val isBossItem = json.optBoolean("boss", getBossPatterns(language).any { name.lowercase().contains(it) })
 
             return ItemBaseStats(
                 name = name,
@@ -250,38 +250,23 @@ class JsonItemParserImpl @Inject constructor(
      */
     override suspend fun parseLanguageSpecificItems(context: Context, language: String): Map<String, ItemBaseStats> {
         val allItems = mutableMapOf<String, ItemBaseStats>()
-        val databaseDir = File(context.filesDir, "databases")
-
-        if (!databaseDir.exists()) {
-            Log.w(TAG, "Database directory doesn't exist")
-            return emptyMap()
-        }
-
-        // Look for the items.json file for the specified language
-        val itemsFile = File(databaseDir, "${language}_$ITEMS_FILE")
-
-        if (!itemsFile.exists()) {
-            Log.w(TAG, "Items file not found for language: $language")
-            return emptyMap()
-        }
-
+        if (language !in BundledItemLanguages.codes) return emptyMap()
         try {
-            Log.d(TAG, "Parsing ${itemsFile.name}...")
-            val jsonString = itemsFile.readText()
+            val jsonString = context.assets.open("databases/$language/items.json").bufferedReader().use { it.readText() }
             val jsonArray = JSONArray(jsonString)
 
             for (i in 0 until jsonArray.length()) {
                 val jsonItem = jsonArray.getJSONObject(i)
-                val itemStats = parseJsonItem(jsonItem)
+                val itemStats = parseJsonItem(jsonItem, language)
 
                 if (itemStats != null) {
                     allItems[itemStats.name] = itemStats
                 }
             }
 
-            Log.i(TAG, "Loaded ${allItems.size} items from ${itemsFile.name}")
+            Log.i(TAG, "Loaded ${allItems.size} items from $language")
         } catch (e: Exception) {
-            Log.e(TAG, "Error parsing ${itemsFile.name}", e)
+            Log.e(TAG, "Error parsing $language", e)
         }
 
         return allItems

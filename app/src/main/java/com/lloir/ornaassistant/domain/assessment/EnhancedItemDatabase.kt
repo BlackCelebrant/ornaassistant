@@ -1,7 +1,7 @@
 package com.lloir.ornaassistant.domain.assessment
 
 import android.content.Context
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import com.lloir.ornaassistant.domain.repository.ItemDatabase
 import kotlinx.coroutines.runBlocking
 

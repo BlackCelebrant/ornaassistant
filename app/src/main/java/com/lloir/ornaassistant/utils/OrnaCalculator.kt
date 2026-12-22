@@ -1,6 +1,6 @@
 package com.lloir.ornaassistant.utils
 
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max

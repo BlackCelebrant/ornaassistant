@@ -20,7 +20,6 @@ import kotlin.math.pow
 
 object AccessibilityUtils {
 
-    private const val ACCESSIBILITY_SERVICE_NAME = "com.lloir.ornaassistant/.service.accessibility.OrnaAccessibilityService"
 
     // TTS functionality has been removed as per requirements
 
@@ -94,7 +93,8 @@ object AccessibilityUtils {
                 mStringColonSplitter.setString(settingValue)
                 while (mStringColonSplitter.hasNext()) {
                     val accessabilityService = mStringColonSplitter.next()
-                    if (accessabilityService.contains(context.packageName, ignoreCase = true)) {
+                    if (android.content.ComponentName.unflattenFromString(accessabilityService) ==
+                        android.content.ComponentName(context, com.lloir.ornaassistant.service.accessibility.OrnaAccessibilityService::class.java)) {
                         return true
                     }
                 }

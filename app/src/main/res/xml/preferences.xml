@@ -54,8 +54,8 @@
 
         <Preference
             android:key="download_database"
-            android:title="Download Database"
-            android:summary="Download the selected language database" />
+            android:title="Load bundled database"
+            android:summary="Load the selected language from bundled data" />
 
     </PreferenceCategory>
 </PreferenceScreen>

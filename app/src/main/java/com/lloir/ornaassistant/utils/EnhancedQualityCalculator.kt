@@ -1,6 +1,6 @@
 package com.lloir.ornaassistant.utils
 
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 
 /**
  * Enhanced utility for calculating item stats based on base stats, rarity, and quality percentage.

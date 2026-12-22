@@ -6,7 +6,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.provider.Settings
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.RequiresApi
@@ -75,12 +75,6 @@ class OrnaAccessibilityService : AccessibilityService() {
     private var lastCacheCleanup = 0L
     private val cacheCleanupInterval = 300000L // 5 minutes
 
-    // Screen data caching
-    private var lastScreenHash: Int = 0
-    private var lastScreenData: List<ScreenData> = emptyList()
-    private var lastScreenTime: Long = 0L
-    private val screenCacheTimeout = 2000L // 2 seconds
-
     // Track debug mode state
     private var isDebugModeEnabled = false
 
@@ -90,9 +84,7 @@ class OrnaAccessibilityService : AccessibilityService() {
 
         // Supported packages
         private val SUPPORTED_PACKAGES = setOf(
-            "playorna.com.orna",
-            "com.discord",
-            "com.avalon.rpg"
+            "playorna.com.orna"
         )
 
         // Noise patterns to filter out
@@ -192,7 +184,7 @@ class OrnaAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Don't process events until service is ready
-        if (!isServiceReady || event?.source == null) {
+        if (!isServiceReady || event == null) {
             return
         }
 
@@ -208,42 +200,20 @@ class OrnaAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Process the screen data in a background coroutine with error handling
+        // Snapshot the event source before returning the framework-owned event.
+        val eventSource = event.source ?: return
+        if (eventSource.packageName?.toString() !in SUPPORTED_PACKAGES || eventSource.isPassword || eventSource.isEditable) {
+            eventSource.recycle()
+            return
+        }
+        val screenData = try {
+            parseAccessibilityTree(eventSource)
+        } finally {
+            eventSource.recycle()
+        }
+        // Process only the already validated snapshot in the background.
         serviceScope.launch(Dispatchers.Default) {
-            var sourceNode: AccessibilityNodeInfo? = null
             try {
-                sourceNode = event.source
-                if (sourceNode == null) {
-                    Log.w(TAG, "Source node is null, skipping event")
-                    return@launch
-                }
-
-                // Check if we can use cached screen data
-                val currentTime = System.currentTimeMillis()
-                val nodeHash = sourceNode.hashCode()
-                var screenData: List<ScreenData> = emptyList()
-
-                if (nodeHash == lastScreenHash && 
-                    currentTime - lastScreenTime < screenCacheTimeout) {
-                    // Use cached data if hash matches and cache is fresh
-                    screenData = lastScreenData
-                    if (isDebugEnabled()) {
-                        Log.d(TAG, "Using cached screen data (${screenData.size} items)")
-                    }
-                } else {
-                    // Parse the screen if cache miss or expired
-                    screenData = parseAccessibilityTree(sourceNode)
-
-                    // Update cache
-                    lastScreenHash = nodeHash
-                    lastScreenData = screenData
-                    lastScreenTime = currentTime
-
-                    if (isDebugEnabled()) {
-                        Log.d(TAG, "Parsed new screen data (${screenData.size} items)")
-                    }
-                }
-
                 if (screenData.isEmpty()) {
                     if (isDebugEnabled()) {
                         Log.d(TAG, "No screen data extracted, skipping")
@@ -290,8 +260,12 @@ class OrnaAccessibilityService : AccessibilityService() {
                                 val rootNode = rootInActiveWindow
                                 if (rootNode != null) {
                                     try {
-                                        val latestData = parseAccessibilityTree(rootNode)
-                                        determineScreenType(latestData)
+                                        if (rootNode.packageName?.toString() !in SUPPORTED_PACKAGES) {
+                                            ScreenType.UNKNOWN
+                                        } else {
+                                            val latestData = parseAccessibilityTree(rootNode)
+                                            determineScreenType(latestData)
+                                        }
                                     } finally {
                                         rootNode.recycle()
                                     }
@@ -471,13 +445,6 @@ class OrnaAccessibilityService : AccessibilityService() {
                 Log.d(TAG, "Processing cancelled")
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing accessibility event", e)
-            } finally {
-                // Always recycle the source node to prevent memory leaks
-                try {
-                    sourceNode?.recycle()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error recycling source node", e)
-                }
             }
         }
     }
@@ -546,7 +513,7 @@ class OrnaAccessibilityService : AccessibilityService() {
     }
 
     private fun parseAccessibilityTree(rootNode: AccessibilityNodeInfo?): List<ScreenData> {
-        if (rootNode == null) return emptyList()
+        if (rootNode == null || rootNode.packageName?.toString() !in SUPPORTED_PACKAGES || rootNode.isPassword || rootNode.isEditable) return emptyList()
 
         val screenData = mutableListOf<ScreenData>()
         val visitedNodes = mutableSetOf<AccessibilityNodeInfo>()
@@ -578,11 +545,11 @@ class OrnaAccessibilityService : AccessibilityService() {
         depth: Int
     ) {
         // Reduce max depth from 50 to 30 and add early termination if we have enough data
-        if (depth > 30 || visitedNodes.contains(node) || screenData.size > 200) {
+        if (visitedNodes.contains(node)) return
+        visitedNodes.add(node)
+        if (node.packageName?.toString() !in SUPPORTED_PACKAGES || node.isPassword || node.isEditable || depth > 30 || screenData.size >= 200) {
             return // Prevent infinite recursion, circular references, and excessive data collection
         }
-
-        visitedNodes.add(node)
 
         try {
             // Extract text content

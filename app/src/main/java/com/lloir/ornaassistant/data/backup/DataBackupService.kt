@@ -104,13 +104,9 @@ class DataBackupService @Inject constructor(
      * @return Result indicating success or failure
      */
     suspend fun restoreBackup(uri: Uri): Result<Boolean> = withContext(Dispatchers.IO) {
+        val tempDir = kotlin.io.path.createTempDirectory(context.cacheDir.toPath(), "backup_restore_").toFile()
         try {
-            // Close database connection
-            database.close()
-
-            // Extract ZIP file
-            val tempDir = File(context.cacheDir, "backup_restore")
-            tempDir.mkdirs()
+            // Extract and validate before closing or replacing the database.
 
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
                 ZipInputStream(inputStream).use { zipIn ->
@@ -124,6 +120,7 @@ class DataBackupService @Inject constructor(
                 return@withContext Result.failure(Exception("Invalid backup file"))
             }
 
+            database.close()
             // Restore database
             val dbFile = File(tempDir, "database.db")
             if (dbFile.exists()) {
@@ -138,13 +135,12 @@ class DataBackupService @Inject constructor(
                 prefsFile.copyTo(destFile, overwrite = true)
             }
 
-            // Clean up
-            tempDir.deleteRecursively()
-
             return@withContext Result.success(true)
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed", e)
             return@withContext Result.failure(e)
+        } finally {
+            tempDir.deleteRecursively()
         }
     }
 
@@ -211,21 +207,27 @@ class DataBackupService @Inject constructor(
      * Extracts the contents of a ZIP file.
      */
     private fun extractZipContents(zipIn: ZipInputStream, destDir: File) {
-        var entry = zipIn.nextEntry
-        while (entry != null) {
+        val allowed = setOf("metadata.json", "database.db", "preferences.xml")
+        val seen = mutableSetOf<String>()
+        var total = 0L
+        val buffer = ByteArray(8192)
+        while (true) {
+            val entry = zipIn.nextEntry ?: break
+            require(!entry.isDirectory && entry.name in allowed && seen.add(entry.name)) {
+                "Unexpected or duplicate backup entry"
+            }
             val file = File(destDir, entry.name)
-
-            if (entry.isDirectory) {
-                file.mkdirs()
-            } else {
-                file.parentFile?.mkdirs()
-                file.outputStream().use { output ->
-                    zipIn.copyTo(output)
+            require(file.canonicalFile.parentFile == destDir.canonicalFile)
+            file.outputStream().use { output ->
+                while (true) {
+                    val count = zipIn.read(buffer)
+                    if (count == -1) break
+                    total += count
+                    require(total <= 100L * 1024 * 1024) { "Backup exceeds size limit" }
+                    output.write(buffer, 0, count)
                 }
             }
-
             zipIn.closeEntry()
-            entry = zipIn.nextEntry
         }
     }
 

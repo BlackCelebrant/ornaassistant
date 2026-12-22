@@ -1,6 +1,7 @@
 package com.lloir.ornaassistant.utils
 
 import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog
 import com.lloir.ornaassistant.BuildConfig
 import com.lloir.ornaassistant.domain.repository.SettingsRepository
 import kotlinx.coroutines.runBlocking
@@ -50,7 +51,7 @@ class LogUtils @Inject constructor(
         
         // Log initialization status
         if (debugModeEnabled) {
-            Log.i("$TAG_PREFIX:LogUtils", "Debug logging enabled")
+            PrivateLog.i("$TAG_PREFIX:LogUtils", "Debug logging enabled")
         }
     }
     
@@ -59,7 +60,7 @@ class LogUtils @Inject constructor(
      */
     fun d(tag: String, message: String) {
         if (shouldLog(tag, Log.DEBUG)) {
-            Log.d("$TAG_PREFIX:$tag", message)
+            PrivateLog.d("$TAG_PREFIX:$tag", message)
         }
     }
     
@@ -67,7 +68,7 @@ class LogUtils @Inject constructor(
      * Error log - always shown regardless of debug mode
      */
     fun e(tag: String, message: String, throwable: Throwable? = null) {
-        Log.e("$TAG_PREFIX:$tag", message, throwable)
+        PrivateLog.e("$TAG_PREFIX:$tag", message, throwable)
     }
     
     /**
@@ -75,7 +76,7 @@ class LogUtils @Inject constructor(
      */
     fun w(tag: String, message: String, throwable: Throwable? = null) {
         if (shouldLog(tag, Log.WARN)) {
-            Log.w("$TAG_PREFIX:$tag", message, throwable)
+            PrivateLog.w("$TAG_PREFIX:$tag", message, throwable)
         }
     }
     
@@ -84,7 +85,7 @@ class LogUtils @Inject constructor(
      */
     fun i(tag: String, message: String) {
         if (shouldLog(tag, Log.INFO)) {
-            Log.i("$TAG_PREFIX:$tag", message)
+            PrivateLog.i("$TAG_PREFIX:$tag", message)
         }
     }
 }

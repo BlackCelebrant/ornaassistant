@@ -1,7 +1,7 @@
 package com.lloir.ornaassistant.data.repository
 
 import android.os.Build
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import androidx.annotation.RequiresApi
 import com.lloir.ornaassistant.data.database.dao.DungeonVisitDao
 import com.lloir.ornaassistant.data.database.entities.DungeonVisitEntity

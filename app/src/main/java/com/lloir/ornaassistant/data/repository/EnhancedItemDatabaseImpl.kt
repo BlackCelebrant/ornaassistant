@@ -1,8 +1,8 @@
 package com.lloir.ornaassistant.data.repository
 
 import android.content.Context
-import android.util.Log
-import com.lloir.ornaassistant.data.network.NetworkClient
+import com.lloir.ornaassistant.utils.PrivateLog as Log
+import com.lloir.ornaassistant.domain.language.LanguageManager
 import com.lloir.ornaassistant.domain.assessment.ItemBaseStats
 import com.lloir.ornaassistant.domain.repository.ItemDatabase
 import com.lloir.ornaassistant.domain.repository.ItemParser
@@ -21,14 +21,14 @@ import javax.inject.Singleton
 @Singleton
 class EnhancedItemDatabaseImpl @Inject constructor(
     private val itemParser: ItemParser,
-    private val networkClient: NetworkClient
+    private val languageManager: LanguageManager
 ) : ItemDatabase {
     private val TAG = "EnhancedItemDatabase"
 
     // Using ConcurrentHashMap for thread safety
     private val itemsCache = ConcurrentHashMap<String, ItemBaseStats>()
     private var isLoaded = false
-    private var currentLanguage = "en"
+    private var currentLanguage = languageManager.getDatabaseLanguage()
 
     /**
      * Initialize the database from JSON files
@@ -40,18 +40,8 @@ class EnhancedItemDatabaseImpl @Inject constructor(
         return withContext(Dispatchers.IO) {
             Log.d(TAG, "Loading item database for language: $currentLanguage")
 
-            // Try to load from downloaded files first
-            val databaseDir = File(context.filesDir, "databases")
-            val hasDownloadedFiles = databaseDir.exists() && 
-                databaseDir.listFiles()?.any { it.name.startsWith("${currentLanguage}_") } == true
-
-            val parsedItems = if (hasDownloadedFiles) {
-                // Load from downloaded files
-                itemParser.parseLanguageSpecificItems(context, currentLanguage)
-            } else {
-                // Fall back to assets
-                itemParser.parseAllItems(context)
-            }
+            val parsedItems = itemParser.parseLanguageSpecificItems(context, currentLanguage)
+            if (parsedItems.isEmpty()) return@withContext false
 
             // Clear and update the cache atomically
             synchronized(itemsCache) {
@@ -233,44 +223,18 @@ class EnhancedItemDatabaseImpl @Inject constructor(
      * Download a database for a specific language
      */
     override suspend fun downloadDatabase(context: Context, language: String): Boolean {
+        if (language !in BundledItemLanguages.codes) return false
         return withContext(Dispatchers.IO) {
-            try {
-                Log.d(TAG, "Downloading database for language: $language")
-
-                // Create directory if it doesn't exist
-                val databaseDir = File(context.filesDir, "databases")
-                if (!databaseDir.exists()) {
-                    databaseDir.mkdirs()
-                }
-
-                // Download the items.json file
-                val file = "items.json"
-                val url = "https://raw.githubusercontent.com/Orna-tools/OA_Database/main/$language/$file"
-                val response = networkClient.downloadFile(url)
-
-                var success = false
-                if (response.isSuccessful) {
-                    // Save file to internal storage
-                    val targetFile = File(databaseDir, "${language}_$file")
-                    targetFile.writeBytes(response.body ?: ByteArray(0))
-                    Log.d(TAG, "Downloaded $file for $language")
-                    success = true
-                } else {
-                    Log.e(TAG, "Failed to download $file: ${response.errorMessage}")
-                }
-
-                if (success) {
-                    // Set the new language and reload database
-                    setLanguage(language)
-                    clear()
-                    initialize(context)
-                }
-
-                success
-            } catch (e: Exception) {
-                Log.e(TAG, "Error downloading database", e)
-                false
+            val parsedItems = itemParser.parseLanguageSpecificItems(context, language)
+            if (parsedItems.isEmpty()) return@withContext false
+            synchronized(itemsCache) {
+                itemsCache.clear()
+                itemsCache.putAll(parsedItems)
+                currentLanguage = language
+                isLoaded = true
             }
+            languageManager.setDatabaseLanguage(language)
+            true
         }
     }
 }

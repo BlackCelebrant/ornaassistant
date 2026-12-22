@@ -50,7 +50,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'com.lloir.ornaassistant'
+        applicationId 'com.lloir.ornaassistant.privacy'
         minSdk 30
         targetSdk 36  // Target Android 16 (VanillaIceCream)
         versionCode getGitCommitCount() + 9900
@@ -60,12 +60,6 @@ android {
         vectorDrawables {
             useSupportLibrary true
         }
-
-        // GitHub API token for debug log submission
-        def githubToken = System.getenv("GITHUB_DEBUG_TOKEN") ?: "github_pat_your_token_here"
-        buildConfigField "String", "GITHUB_TOKEN", "\"${githubToken}\""
-        buildConfigField "String", "GITHUB_REPO_OWNER", "\"Orna-tools\""
-        buildConfigField "String", "GITHUB_REPO_NAME", "\"OA-ISSUES\""
 
         // For Android 16 (API 36) and higher, 16KB page size alignment might affect some apps.
         // Setting pageSizeCompat to "false" opts out of compatibility treatments for 4KB pages
@@ -99,7 +93,6 @@ android {
         }
         debug {
             applicationIdSuffix '.debug'
-            buildConfigField "String", "GITHUB_TOKEN", "\"debug_token_disabled\""
             // For debug builds, it's often helpful to not strip symbols for easier debugging
             // However, stripDebugDebugSymbols is a separate task.
         }
@@ -199,11 +192,6 @@ dependencies {
     implementation 'androidx.room:room-ktx:2.7.2'
     ksp 'androidx.room:room-compiler:2.7.2'
 
-    // Network
-    implementation 'com.squareup.retrofit2:retrofit:3.0.0'
-    implementation 'com.squareup.retrofit2:converter-gson:3.0.0'
-    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-    implementation 'com.squareup.okhttp3:logging-interceptor:4.12.0'
 
     // Coroutines
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
@@ -242,3 +230,15 @@ dependencies {
 
     implementation 'com.google.android.material:material:1.12.0'
 }
+// Build-time-only database generation; the APK has no network permission.
+// Run tools/prepare_item_database.py --source-dir <checkout> to pre-stage assets offline.
+def itemDatabaseAssets = layout.buildDirectory.dir("generated/itemDatabaseAssets")
+def prepareItemDatabase = tasks.register("prepareItemDatabase", Exec) {
+    inputs.file(rootProject.file("tools/prepare_item_database.py"))
+    inputs.file(rootProject.file("tools/item-database-lock.json"))
+    outputs.dir(itemDatabaseAssets)
+    workingDir rootProject.projectDir
+    commandLine "python3", "tools/prepare_item_database.py"
+}
+android.sourceSets.main.assets.srcDir(itemDatabaseAssets)
+tasks.named("preBuild").configure { dependsOn(prepareItemDatabase) }

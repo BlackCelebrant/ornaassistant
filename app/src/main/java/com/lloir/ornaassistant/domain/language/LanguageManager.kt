@@ -27,7 +27,7 @@ class LanguageManager @Inject constructor(
 
     fun getDatabaseLanguage(): String {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        return prefs.getString(PREF_DATABASE_LANGUAGE, "en") ?: "en"
+        return prefs.getString(PREF_DATABASE_LANGUAGE, "en")?.takeIf { it in com.lloir.ornaassistant.data.repository.BundledItemLanguages.codes } ?: "en"
     }
 
     fun setDatabaseLanguage(language: String) {

@@ -1,6 +1,6 @@
 package com.lloir.ornaassistant.domain.assessment
 
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import kotlin.math.abs
 import kotlin.math.pow
 import com.lloir.ornaassistant.domain.model.AssessmentResult

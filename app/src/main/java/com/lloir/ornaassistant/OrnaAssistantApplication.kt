@@ -45,7 +45,7 @@ class OrnaAssistantApplication : Application(), Configuration.Provider {
 
     override fun attachBaseContext(base: Context) {
         // Apply language settings
-        super.attachBaseContext(languageManager.applyAppLanguage(base))
+        super.attachBaseContext(LanguageManager(base).applyAppLanguage(base))
     }
 
     // Implement the required property for Configuration.Provider

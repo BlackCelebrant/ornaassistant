@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.os.Build
 import android.provider.Settings
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import android.view.Gravity
 import android.view.MotionEvent
 import com.lloir.ornaassistant.utils.LogUtils
@@ -202,31 +202,7 @@ class OverlayManager @Inject constructor(
      * 
      * @return true if overlay permission is granted, false otherwise
      */
-    private fun canDrawOverlays(): Boolean {
-        val service = accessibilityServiceRef?.get() ?: run {
-            logUtils.d(TAG, "Cannot check overlay permission - no accessibility service reference")
-            return false
-        }
-
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val hasPermission = Settings.canDrawOverlays(service)
-                if (!hasPermission) {
-                    logUtils.w(TAG, "Overlay permission not granted. User needs to enable it in settings.")
-                }
-                hasPermission
-            } else {
-                // Permission is implicitly granted on older Android versions
-                true
-            }
-        } catch (e: SecurityException) {
-            logUtils.e(TAG, "Security error checking overlay permission", e)
-            false
-        } catch (e: Exception) {
-            logUtils.e(TAG, "Unexpected error checking overlay permission", e)
-            false
-        }
-    }
+    private fun canDrawOverlays(): Boolean = accessibilityServiceRef?.get() != null
 
     suspend fun handleScreenUpdate(parsedScreen: ParsedScreen) {
         val service = accessibilityServiceRef?.get()

@@ -31,7 +31,7 @@ import com.lloir.ornaassistant.presentation.ui.settings.SettingsViewModel
 @Composable
 fun OrnaAssistantApp(
     navController: NavHostController,
-    onRequestOverlayPermission: () -> Unit,
+
     onRequestAccessibilityPermission: () -> Unit,
     settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
@@ -98,7 +98,7 @@ fun OrnaAssistantApp(
                         onNavigateToSettings = { navController.navigate("settings") },
                         onNavigateToHistory = { navController.navigate("history") },
                         onNavigateToMaterials = { navController.navigate("materials") },
-                        onRequestOverlayPermission = onRequestOverlayPermission,
+
                         onRequestAccessibilityPermission = onRequestAccessibilityPermission
                     )
                 }

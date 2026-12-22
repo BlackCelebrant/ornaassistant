@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager

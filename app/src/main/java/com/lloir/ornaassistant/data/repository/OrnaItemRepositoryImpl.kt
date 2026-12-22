@@ -1,7 +1,7 @@
 package com.lloir.ornaassistant.data.repository
 
 import android.content.Context
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject

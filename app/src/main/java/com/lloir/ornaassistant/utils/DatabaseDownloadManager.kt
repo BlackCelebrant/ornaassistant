@@ -31,7 +31,10 @@ class DatabaseDownloadManager @Inject constructor(
             "es" to "Spanish",
             "fr" to "French",
             "de" to "German",
-            "it" to "Italian"
+            "it" to "Italian",
+            "ar" to "Arabic", "ja" to "Japanese", "ko" to "Korean",
+            "pt" to "Portuguese", "ru" to "Russian",
+            "zh-hans" to "Chinese (Simplified)", "zh-hant" to "Chinese (Traditional)"
         )
     }
 
@@ -50,7 +53,7 @@ class DatabaseDownloadManager @Inject constructor(
 
         AlertDialog.Builder(context)
             .setTitle("Select Database Language")
-            .setMessage("Choose a language for the item database. The database will be downloaded from the server.")
+            .setMessage("Choose a language for the item database. The database is included in the app; no internet connection is needed.")
             .setSingleChoiceItems(languageNames, currentIndex) { dialog, which ->
                 val selectedLanguage = languageCodes[which]
                 downloadDatabase(context, selectedLanguage)
@@ -68,14 +71,7 @@ class DatabaseDownloadManager @Inject constructor(
      */
     suspend fun checkIfDatabaseNeeded(context: Context) {
         try {
-            // Check if database files exist in internal storage
-            val databaseDir = java.io.File(context.filesDir, "databases")
-            val language = languageManager.getDatabaseLanguage()
-            val databaseFile = java.io.File(databaseDir, "${language}_items.json")
-
-            // Set the flag if the database file doesn't exist
-            shouldPromptForDownload = !databaseFile.exists()
-
+            shouldPromptForDownload = !itemDatabase.initialize(context)
             Log.d(TAG, "Database check: shouldPromptForDownload = $shouldPromptForDownload")
         } catch (e: Exception) {
             Log.e(TAG, "Error checking if database needed", e)
@@ -89,7 +85,7 @@ class DatabaseDownloadManager @Inject constructor(
      */
     private fun downloadDatabase(context: Context, language: String) {
         // Show a toast to indicate download is starting
-        Toast.makeText(context, "Downloading database for ${SUPPORTED_LANGUAGES[language]}...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "Loading bundled database for ${SUPPORTED_LANGUAGES[language]}...", Toast.LENGTH_SHORT).show()
 
         // Launch a coroutine to download the database
         CoroutineScope(Dispatchers.IO).launch {
@@ -103,26 +99,26 @@ class DatabaseDownloadManager @Inject constructor(
 
                         // Show success message
                         Toast.makeText(
-                            context, 
-                            "Database downloaded successfully!", 
+                            context,
+                            "Database loaded successfully!",
                             Toast.LENGTH_SHORT
                         ).show()
                     } else {
                         // Show error message
                         Toast.makeText(
-                            context, 
-                            "Failed to download database. Please try again later.", 
+                            context,
+                            "Bundled database could not be loaded.",
                             Toast.LENGTH_LONG
                         ).show()
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error downloading database", e)
+                Log.e(TAG, "Error loading database", e)
 
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
-                        context, 
-                        "Error downloading database: ${e.message}", 
+                        context,
+                        "Error loading database: ${e.message}",
                         Toast.LENGTH_LONG
                     ).show()
                 }

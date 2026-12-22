@@ -1,6 +1,6 @@
 package com.lloir.ornaassistant.data.repository
 
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import com.lloir.ornaassistant.data.database.dao.MaterialDao
 import com.lloir.ornaassistant.data.database.entities.MaterialEntity
 import com.lloir.ornaassistant.domain.model.Material

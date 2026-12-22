@@ -38,7 +38,6 @@ import com.lloir.ornaassistant.service.overlay.OverlayManager
 import com.lloir.ornaassistant.utils.AccessibilityUtils
 import com.lloir.ornaassistant.utils.DatabaseDownloadManager
 import com.lloir.ornaassistant.utils.PermissionHelper
-import com.lloir.ornaassistant.utils.OverlayDebugger
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,8 +114,8 @@ fun AccessibilityDisclosureDialog(
 
                 val privacyItems = listOf(
                     "• Game data is stored locally on your device",
-                    "• Item data may be sent to orna.guide API for assessments",
-                    "• No personal information is collected or shared",
+                    "• Item assessment uses the bundled offline database",
+                    "• No internet permission; accessibility data stays on this device",
                     "• Only Orna game content is monitored when active",
                     "• You can disable this permission at any time in Settings"
                 )
@@ -171,9 +170,6 @@ class MainActivity : BaseActivity() {
     lateinit var overlayManager: OverlayManager
 
     @Inject
-    lateinit var overlayDebugger: OverlayDebugger
-
-    @Inject
     lateinit var settingsRepository: SettingsRepository
 
     @Inject
@@ -189,16 +185,6 @@ class MainActivity : BaseActivity() {
         private const val TAG = "MainActivity"
         private const val PERMISSION_CHECK_DELAY = 1000L
         private const val PREF_ACCESSIBILITY_DISCLOSURE_ACCEPTED = "accessibility_disclosure_accepted"
-    }
-
-    private val overlayPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { _ ->
-        lifecycleScope.launch {
-            // Add a small delay to ensure permission state is updated
-            delay(500)
-            checkAndUpdatePermissions()
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -303,8 +289,6 @@ class MainActivity : BaseActivity() {
                             databaseDownloadManager.promptForDatabaseDownload(this@MainActivity)
                         }
 
-                        // Debug overlay issues
-                        debugOverlaySetup()
                     }
 
                     // Show accessibility disclosure dialog when needed
@@ -322,7 +306,7 @@ class MainActivity : BaseActivity() {
 
                     OrnaAssistantApp(
                         navController = navController,
-                        onRequestOverlayPermission = { requestOverlayPermission() },
+
                         onRequestAccessibilityPermission = { requestAccessibilityPermissionWithDisclosure() }
                     )
                 }
@@ -382,23 +366,6 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    private fun requestOverlayPermission() {
-        try {
-            if (!PermissionHelper.hasOverlayPermission(this)) {
-                Log.d(TAG, "Requesting overlay permission")
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:$packageName")
-                )
-                overlayPermissionLauncher.launch(intent)
-            } else {
-                Log.d(TAG, "Overlay permission already granted")
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error requesting overlay permission", e)
-        }
-    }
-
     private fun requestAccessibilityPermissionWithDisclosure() {
         try {
             if (hasUserAcceptedDisclosure()) {
@@ -455,38 +422,4 @@ class MainActivity : BaseActivity() {
             .apply()
     }
 
-    private fun debugOverlaySetup() {
-        lifecycleScope.launch {
-            try {
-                Log.d(TAG, "Running overlay debug diagnostics...")
-
-                // Run comprehensive debugging
-                val debugReport = overlayDebugger.debugOverlayIssues(this@MainActivity)
-                Log.i(TAG, "Debug report:\n$debugReport")
-
-                // Test overlay creation
-                val testResult = overlayDebugger.testOverlayCreation(this@MainActivity)
-                when (testResult) {
-                    is OverlayDebugger.TestResult.Success -> {
-                        Log.i(TAG, "Overlay test passed: ${testResult.message}")
-                    }
-                    is OverlayDebugger.TestResult.Failure -> {
-                        Log.w(TAG, "Overlay test failed: ${testResult.message}")
-                    }
-                }
-
-                // Get recommendations
-                val recommendations = overlayDebugger.getRecommendations(this@MainActivity)
-                if (recommendations.isNotEmpty()) {
-                    Log.i(TAG, "Recommendations:")
-                    recommendations.forEach { recommendation ->
-                        Log.i(TAG, "  - $recommendation")
-                    }
-                }
-
-            } catch (e: Exception) {
-                Log.e(TAG, "Error running overlay diagnostics", e)
-            }
-        }
-    }
 }

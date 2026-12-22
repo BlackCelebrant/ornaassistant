@@ -115,7 +115,7 @@ private fun StatisticItem(
 @Composable
 fun PermissionCard(
     permissionStatus: PermissionStatus,
-    onRequestOverlayPermission: () -> Unit,
+
     onRequestAccessibilityPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -133,7 +133,7 @@ fun PermissionCard(
         PermissionStatus.NOT_GRANTED -> {
             Tuple6(
                 "Permissions Required",
-                "This app requires accessibility and overlay permissions to function properly. Grant both permissions to continue.",
+                "Enable accessibility to show in-game overlays and track Orna.",
                 "Grant Accessibility",
                 Icons.Default.Security,
                 CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -190,16 +190,6 @@ fun PermissionCard(
                         Text(buttonText)
                     }
                     
-                    // Add overlay permission button if needed
-                    if (permissionStatus == PermissionStatus.NOT_GRANTED) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = onRequestOverlayPermission,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Grant Overlay Permission")
-                        }
-                    }
                 }
             }
         }

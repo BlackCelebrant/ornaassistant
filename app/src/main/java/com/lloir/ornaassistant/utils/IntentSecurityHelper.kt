@@ -2,7 +2,7 @@ package com.lloir.ornaassistant.utils
 
 import android.content.Intent
 import android.os.Build
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 
 /**
  * Android 16 Intent security helper

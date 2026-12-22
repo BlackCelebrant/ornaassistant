@@ -234,6 +234,7 @@ fun SettingsRoute(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settings.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     SettingsScreen(
         settings = settings,
@@ -272,7 +273,8 @@ fun SettingsRoute(
         onNavigateToDashboardSettings = onNavigateToDashboardSettings,
         onUpdateUseAmoledDarkMode = viewModel::updateUseAmoledDarkMode,
         onUpdateEnhancedDarkModeContrast = viewModel::updateEnhancedDarkModeContrast,
-        onNavigateToBackupRestore = onNavigateToBackupRestore
+        onNavigateToBackupRestore = onNavigateToBackupRestore,
+        onSelectDatabaseLanguage = { viewModel.selectDatabaseLanguage(context) }
     )
 }
 
@@ -317,7 +319,8 @@ fun SettingsScreen(
     onUpdateUseAmoledDarkMode: (Boolean) -> Unit = {},
     onUpdateEnhancedDarkModeContrast: (Boolean) -> Unit = {},
     // Backup settings
-    onNavigateToBackupRestore: () -> Unit = {}
+    onNavigateToBackupRestore: () -> Unit = {},
+    onSelectDatabaseLanguage: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
@@ -678,6 +681,10 @@ fun SettingsScreen(
 
             // Data Management Section
             ExpandableSettingsSection(title = "Data Management") {
+                Button(onClick = onSelectDatabaseLanguage, modifier = Modifier.fillMaxWidth()) {
+                    Text("Select Offline Item Database Language")
+                }
+
                 Button(
                     onClick = onNavigateToBackupRestore,
                     modifier = Modifier.fillMaxWidth()

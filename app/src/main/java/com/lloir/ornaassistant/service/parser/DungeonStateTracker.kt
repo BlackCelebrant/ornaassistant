@@ -1,6 +1,6 @@
 package com.lloir.ornaassistant.service.parser
 
-import android.util.Log
+import com.lloir.ornaassistant.utils.PrivateLog as Log
 import com.lloir.ornaassistant.domain.model.DungeonState
 import javax.inject.Inject
 import javax.inject.Singleton

@@ -34,7 +34,7 @@ fun MainScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToHistory: () -> Unit,
     onNavigateToMaterials: () -> Unit,
-    onRequestOverlayPermission: () -> Unit,
+
     onRequestAccessibilityPermission: () -> Unit,
     mainViewModel: MainViewModel = hiltViewModel(),
     serviceViewModel: AccessibilityServiceViewModel = hiltViewModel(),
@@ -127,7 +127,7 @@ fun MainScreen(
                             DashboardWidget.PERMISSION_STATUS -> {
                                 PermissionCard(
                                     permissionStatus = permissionStatus,
-                                    onRequestOverlayPermission = onRequestOverlayPermission,
+
                                     onRequestAccessibilityPermission = onRequestAccessibilityPermission
                                 )
                             }
@@ -284,7 +284,7 @@ fun MainScreen(
                             DashboardWidget.PERMISSION_STATUS -> {
                                 PermissionCard(
                                     permissionStatus = permissionStatus,
-                                    onRequestOverlayPermission = onRequestOverlayPermission,
+
                                     onRequestAccessibilityPermission = onRequestAccessibilityPermission
                                 )
                                 Spacer(modifier = Modifier.height(widgetSpacing))

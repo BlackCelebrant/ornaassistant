@@ -8,9 +8,6 @@ import com.google.gson.GsonBuilder
 import com.lloir.ornaassistant.data.database.OrnaDatabase
 import com.lloir.ornaassistant.data.database.dao.*
 import com.lloir.ornaassistant.data.preferences.SettingsDataStore
-import com.lloir.ornaassistant.data.network.api.GitHubApi
-import com.lloir.ornaassistant.data.network.NetworkClient
-import com.lloir.ornaassistant.data.network.NetworkClientImpl
 import com.lloir.ornaassistant.data.repository.*
 import com.lloir.ornaassistant.domain.repository.*
 import com.lloir.ornaassistant.domain.repository.OrnaItemRepository as DomainOrnaItemRepository
@@ -23,10 +20,6 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -108,44 +101,7 @@ object NetworkModule {
             .create()
     }
 
-    @Provides
-    @Singleton
-    fun provideOkHttpClient(): OkHttpClient {
-        return OkHttpClient.Builder()
-            .addInterceptor(
-                HttpLoggingInterceptor().apply {
-                    level = HttpLoggingInterceptor.Level.BODY
-                }
-            )
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
 
-    @Provides
-    @Singleton
-    fun provideRetrofit(
-        okHttpClient: OkHttpClient,
-        gson: Gson
-    ): Retrofit {
-        return Retrofit.Builder()
-            .baseUrl(GitHubApi.BASE_URL)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-    }
-
-    @Provides
-    @Singleton
-    fun provideGitHubApi(okHttpClient: OkHttpClient, gson: Gson): GitHubApi {
-        val githubRetrofit = Retrofit.Builder()
-            .baseUrl(GitHubApi.BASE_URL)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-        return githubRetrofit.create(GitHubApi::class.java)
-    }
 }
 
 @Module
@@ -226,8 +182,5 @@ abstract class RepositoryModule {
         jsonItemParserImpl: JsonItemParserImpl
     ): ItemParser
 
-    @Binds
-    abstract fun bindNetworkClient(
-        networkClientImpl: NetworkClientImpl
-    ): NetworkClient
+
 }
